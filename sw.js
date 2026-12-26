@@ -1,5 +1,5 @@
 /* Lưu sẵn phần mềm để mở được khi không có mạng. Đổi số phiên bản mỗi lần cập nhật. */
-const V = 'resize-2';
+const V = 'resize-3';
 const A = ['./', 'app.css', 'app.js', 'files.js', 'image.js', 'media.js', 'worker.js', 'lib/image-libs.js', 'lib/mediabunny.js', 'lib/mp3-encoder.js', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-mask-512.png',
   ...['latin', 'vietnamese'].flatMap(s => [400, 600, 700].map(w => `fonts/${s}-${w}.woff2`))];
 addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(A.map(u => new Request(u, { cache: 'reload' })))).then(() => skipWaiting())));

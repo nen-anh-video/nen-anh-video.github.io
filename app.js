@@ -1,5 +1,6 @@
 (() => {
 const $ = id => document.getElementById(id), F = RZFiles;
+const standalone = matchMedia('(display-mode: standalone)').matches || !!navigator.standalone;
 const QUALITY = [90, 80, 60];
 const tasks = []; let running = false, stop = false, outDir = null, seq = 0;
 
@@ -53,7 +54,7 @@ const visible = () => tasks.filter(t => $('recursive').checked || !t.path.length
 function refresh() {
   const v = visible(), fin = v.filter(t => t.state === 'done'), blobs = fin.filter(t => t.blob), before = v.reduce((s, t) => s + t.file.size, 0);
   for (const t of tasks) t.li.hidden = !v.includes(t);
-  $('empty').hidden = !!tasks.length; $('clear').hidden = !tasks.length || running;
+  $('empty').hidden = !!tasks.length; $('about').hidden = !!tasks.length || standalone; $('clear').hidden = !tasks.length || running;
   const after = v.reduce((s, t) => s + (t.state === 'done' ? t.size : t.file.size), 0);
   $('totalText').textContent = !v.length ? 'Chưa có tệp nào' : fin.length ? `Tổng ${size(before)} còn` : `Tổng ${v.length} tệp`;
   $('totalSize').textContent = v.length ? size(after) : '';
@@ -183,7 +184,7 @@ refresh();
 /* ---------- Cài thành ứng dụng ---------- */
 {
   const own = self === self.top && isSecureContext && location.protocol.startsWith('http');
-  const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const installed = standalone;
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   let prompt = null; const show = on => $('install').hidden = !on;
   if (own && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

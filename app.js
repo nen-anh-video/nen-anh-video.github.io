@@ -92,7 +92,7 @@ function refresh() {
   layout();
   const v = visible(), fin = v.filter(t => t.state === 'done'), outs = fin.flatMap(t => t.outs || []), pics = fin.reduce((s, t) => s + (t.pics || 0), 0), before = v.reduce((s, t) => s + t.file.size, 0);
   for (const t of tasks) t.li.hidden = !v.includes(t);
-  $('empty').hidden = !!v.length; $('about').hidden = !!tasks.length || standalone; $('clear').hidden = !v.length || running;
+  $('empty').hidden = !!v.length; $('about').hidden = $('setup').hidden = !!v.length || standalone; $('clear').hidden = !v.length || running;
   const after = v.reduce((s, t) => s + (t.state === 'done' ? t.size : t.file.size), 0);
   $('totalText').textContent = !v.length ? 'Chưa có tệp nào' : pics ? `Đã tạo ${pics} ảnh` : fin.length ? `Tổng ${size(before)} còn` : `Tổng ${v.length} tệp`;
   $('totalSize').textContent = v.length ? size(pics ? fin.reduce((s, t) => s + t.size, 0) : after) : '';

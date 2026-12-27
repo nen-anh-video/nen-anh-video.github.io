@@ -1,7 +1,7 @@
 /* Đọc tệp, thư mục và lưu kết quả. */
 (() => {
 const EXT = {
-  image: 'jpg jpeg png gif bmp webp tif tiff heic heif', video: 'mp4 mov m4v mkv webm ts mts m2ts avi wmv flv 3gp mpg mpeg', audio: 'mp3 m4a wav aac flac ogg oga opus wma amr',
+  image: 'jpg jpeg png gif bmp webp tif tiff heic heif', video: 'mp4 mov m4v mkv webm ts mts m2ts avi wmv flv 3gp mpg mpeg', audio: 'mp3 m4a wav aac flac ogg oga opus wma amr', pdf: 'pdf',
 };
 const kindOf = name => { const e = name.split('.').pop().toLowerCase(); return Object.keys(EXT).find(k => EXT[k].split(' ').includes(e)) || ''; };
 const isOutput = name => /_(resize|compressed)(_\d+)?\.[^.]+$/i.test(name);
@@ -86,5 +86,6 @@ async function zip(items) {
   }
   z.end(); return new Blob(parts, { type: 'application/zip' });
 }
-self.RZFiles = { kindOf, canFolder, walk, fromDrop, fromInput, split, toFolder, overwrite, allow, download, zip };
+const accept = k => [k === 'pdf' ? 'application/pdf' : `${k}/*`, ...EXT[k].split(' ').map(e => `.${e}`)].join(',');
+self.RZFiles = { kindOf, accept, canFolder, walk, fromDrop, fromInput, split, toFolder, overwrite, allow, download, zip };
 })();

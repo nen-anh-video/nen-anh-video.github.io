@@ -2,7 +2,12 @@
 const $ = id => document.getElementById(id), F = RZFiles;
 const standalone = matchMedia('(display-mode: standalone)').matches || !!navigator.standalone;
 const QUALITY = [90, 80, 60];
-const tasks = []; let running = false, stop = false, outDir = null, seq = 0;
+const KIND = { image: 'Ảnh', video: 'Video', audio: 'Âm thanh', pdf: 'PDF' };
+/* Ứng dụng ghi "tối đa 1 MB" có nơi tính 1.000.000 byte, có nơi 1.048.576; lấy 950.000 để cách nào cũng lọt. */
+const LIMIT = 950000;
+/* Ảnh nhỏ sẵn không bị thu thêm khi giảm từ 50% trở lên */
+const FLOOR = 1280;
+const tasks = []; let tab = 'image', levels = { image: 1, video: 1, audio: 1, pdf: 1 },  running = false, stop = false, outDir = null, seq = 0;
 
 /* ---------- Số kiểu Việt Nam ---------- */
 const nf = (n, d) => n.toLocaleString('vi-VN', { maximumFractionDigits: d });
@@ -10,68 +15,103 @@ const size = b => b < 1000 ? `${b} B` : b < 1e6 ? `${nf(b / 1e3, 0)} KB` : b < 1
 const percent = (a, b) => { const p = Math.min(99, Math.round((1 - b / a) * 100)); return p < 1 ? '−<1%' : `−${p}%`; };
 
 /* ---------- Nhớ tuỳ chọn ---------- */
-const KEYS = ['scale', 'quality', 'png', 'height', 'fps', 'mute', 'format', 'recursive', 'structure'];
-const level = () => +document.querySelector('[name=level]:checked').value;
-function remember() { try { localStorage.setItem('resize', JSON.stringify({ level: level(), ...Object.fromEntries(KEYS.map(k => [k, $(k).type === 'checkbox' ? $(k).checked : $(k).value])) })); } catch {} }
+const KEYS = ['goal', 'job', 'scale', 'quality', 'png', 'height', 'fps', 'mute', 'format', 'recursive', 'structure'];
+const get = k => $(k).type === 'checkbox' ? $(k).checked : $(k).dataset.pick ? $(k).querySelector(':checked').value : $(k).value;
+function set(k, v) {
+  const e = $(k);
+  if (e.type === 'checkbox') e.checked = v; else if (e.dataset.pick) { const r = e.querySelector(`[value="${v}"]`); if (r) r.checked = true; }
+  else { const old = e.value; e.value = v; if (!e.value) e.value = old; }
+}
+function remember() { try { localStorage.setItem('resize2', JSON.stringify({ tab, levels, ...Object.fromEntries(KEYS.map(k => [k, get(k)])) })); } catch {} }
 try {
-  const s = JSON.parse(localStorage.getItem('resize') || '{}');
-  if (s.level != null) document.querySelector(`[name=level][value="${s.level}"]`).checked = true;
-  for (const k of KEYS) if (k in s) { if ($(k).type === 'checkbox') $(k).checked = s[k]; else { $(k).value = s[k]; if (!$(k).value) $(k).selectedIndex = 0; } }
+  let s = JSON.parse(localStorage.getItem('resize2') || 'null');
+  if (!s) {
+    /* bản trước mặc định giữ nguyên kích thước; bỏ mục đó để mọi máy nhận mặc định 50% */
+    const { scale, level = 1, ...old } = JSON.parse(localStorage.getItem('resize') || '{}');
+    s = { ...old, levels: { image: level, video: level, audio: level } }; localStorage.removeItem('resize');
+  }
+  Object.assign(levels, s.levels); if (KIND[s.tab]) tab = s.tab;
+  for (const k of KEYS) if (k in s) set(k, s[k]);
 } catch {}
 $('qOut').value = $('quality').value;
 
 /* ---------- Giao diện ---------- */
 const wide = matchMedia('(min-width:900px)'), touch = matchMedia('(pointer:coarse)').matches;
-const fit = () => { $('more').open = wide.matches || $('more').dataset.open === '1'; $('dropTitle').textContent = touch ? 'Thêm tệp' : 'Kéo thả tệp hoặc cả thư mục vào đây'; };
+const fit = () => { $('more').open = wide.matches || $('more').dataset.open === '1'; };
 wide.addEventListener('change', fit); fit();
 $('more').addEventListener('toggle', () => { if (!wide.matches) $('more').dataset.open = $('more').open ? '1' : ''; });
 $('pickDir').hidden = !(F.canFolder || (!touch && 'webkitdirectory' in $('dirInput')));
 let tt; const toast = m => { $('toast').textContent = m; $('toast').classList.add('on'); clearTimeout(tt); tt = setTimeout(() => $('toast').classList.remove('on'), 4000); };
-const ask = (title, text, yes) => new Promise(r => {
-  $('askTitle').textContent = title; $('askText').textContent = text; $('askYes').textContent = yes;
-  const d = $('ask'); let v = false; $('askYes').onclick = () => { v = true; d.close(); }; $('askNo').onclick = () => d.close(); d.onclose = () => r(v); d.showModal();
+const ask = (title, text, yes, no = 'Thôi', pass = false) => new Promise(r => {
+  $('askTitle').textContent = title; $('askText').textContent = text; $('askYes').textContent = yes; $('askNo').textContent = no; $('askPass').hidden = !pass; $('askPass').value = '';
+  const d = $('ask'); let v = pass ? null : false; $('askForm').onsubmit = e => { e.preventDefault(); v = pass ? $('askPass').value : true; d.close(); }; $('askNo').onclick = () => d.close(); d.onclose = () => r(v); d.showModal();
 });
+const password = t => wrong => ask(wrong ? 'Mật khẩu chưa đúng' : 'PDF có mật khẩu', `Nhập mật khẩu của tệp ${t.file.name}. Mật khẩu chỉ dùng trên máy này.`, 'Mở', 'Thôi', true);
 
 function addRow(t) {
   const li = t.li = document.createElement('li');
-  li.innerHTML = `<span class="ic"><svg><use href="#i-${t.kind}"/></svg></span><div class="info"><div class="top"><span class="nm"></span><span class="pc"></span></div><div class="bar"><i></i></div><div class="sub"></div></div><button type="button" class="act"><svg><use/></svg></button>`;
+  li.innerHTML = `<span class="ic"><svg><use href="#i-${t.kind}"/></svg></span><div class="info"><div class="top"><span class="nm"></span><span class="pc"></span></div><div class="bar"><i></i></div><div class="sub"></div><button type="button" class="pages text" hidden></button></div><button type="button" class="act"><svg><use/></svg></button>`;
   li.querySelector('.nm').textContent = li.querySelector('.nm').title = [...t.path, t.file.name].join('/');
-  li.querySelector('.act').onclick = () => t.state === 'done' && t.blob ? save(t) : remove(t);
+  li.querySelector('.act').onclick = () => t.state === 'done' && t.outs ? save(t.outs, t.file.name) : remove(t);
+  li.querySelector('.pages').onclick = () => pick(t);
   $('list').append(li); paint(t);
 }
 /* state: wait | run | done | kept | bad */
 function paint(t) {
   const li = t.li, q = s => li.querySelector(s), done = t.state === 'done';
   li.className = done ? 'ok' : t.state === 'bad' ? 'bad' : '';
-  q('.pc').textContent = t.state === 'run' ? `${Math.floor(t.p * 100)}%` : done ? percent(t.file.size, t.size) : '';
-  q('.bar i').style.width = t.state === 'run' ? `${t.p * 100}%` : done ? `${t.size / t.file.size * 100}%` : '0';
+  q('.pc').textContent = t.state === 'run' ? `${Math.floor(t.p * 100)}%` : done ? t.pics ? `${t.pics} ảnh` : percent(t.file.size, t.size) : '';
+  q('.bar i').style.width = t.state === 'run' ? `${t.p * 100}%` : done ? t.pics ? '100%' : `${t.size / t.file.size * 100}%` : '0';
   q('.bar').hidden = ['wait', 'kept', 'bad'].includes(t.state);
-  q('.sub').textContent = done ? `${size(t.file.size)} → ${size(t.size)}${t.note ? `. ${t.note}` : ''}` : t.note ? `${size(t.file.size)}. ${t.note}` : size(t.file.size);
-  const dl = done && t.blob; q('.act use').setAttribute('href', dl ? '#i-down' : '#i-x');
+  const sel = q('.pages'); sel.hidden = !(t.kind === 'pdf' && toPics() && !running && (t.pages > 1 || t.locked));
+  sel.textContent = t.sel ? `Lấy ${t.sel.size}/${t.pages} trang, chọn lại` : t.pages ? `Lấy cả ${t.pages} trang, bấm để chọn` : 'Chọn trang';
+  q('.sub').textContent = done && t.pics ? `${size(t.file.size)}. ${t.pics > 1 ? 'Ảnh lớn nhất' : 'Ảnh'} ${size(t.top)}${t.note ? `. ${t.note}` : ''}` : done ? `${size(t.file.size)} → ${size(t.size)}${t.note ? `. ${t.note}` : ''}` : [size(t.file.size), t.note, t.state === 'wait' && t.sign && !toPics() && 'Có chữ ký số, nén xong chữ ký mất hiệu lực'].filter(Boolean).join('. ');
+  const dl = done && t.outs; q('.act use').setAttribute('href', dl ? '#i-down' : '#i-x');
   q('.act').setAttribute('aria-label', `${dl ? 'Tải' : 'Bỏ'} ${t.file.name}`); q('.act').hidden = running && !dl;
 }
-const visible = () => tasks.filter(t => $('recursive').checked || !t.path.length);
+const toPics = () => get('job') === 'pics';
+const visible = (k = tab) => tasks.filter(t => t.kind === k && ($('recursive').checked || !t.path.length));
+/* Mỗi phần tuỳ chọn ghi rõ thuộc tab nào ở data-for; data-when là điều kiện thêm */
+function layout() {
+  const when = { ratio: get('goal') === 'ratio', limit: get('goal') === 'limit', pics: toPics(), shrink: !toPics() };
+  document.querySelectorAll('[data-for],[data-when]').forEach(e => e.hidden = !((!e.dataset.for || e.dataset.for.split(' ').includes(tab)) && (!e.dataset.when || when[e.dataset.when])));
+  $('levels').hidden = tab === 'image' && !when.ratio || tab === 'pdf' && when.pics;
+  document.querySelector(`[name=level][value="${levels[tab]}"]`).checked = true;
+  const n = { image: 'ảnh', video: 'video', audio: 'tệp âm thanh', pdf: 'PDF' }[tab];
+  $('dropTitle').textContent = touch ? `Thêm ${n}` : `Kéo thả ${n} hoặc cả thư mục vào đây`;
+  $('dropHint').textContent = { image: 'JPG, PNG, WebP, HEIC, GIF', video: 'MP4, MOV, MKV, WebM', audio: 'MP3, M4A, WAV, FLAC', pdf: 'Thành ảnh dưới 1 MB, hoặc nén' }[tab];
+  $('files').accept = F.accept(tab);
+  for (const k in KIND) {
+    const b = $(`tab-${k}`), c = visible(k).length; b.setAttribute('aria-selected', k === tab); b.tabIndex = k === tab ? 0 : -1;
+    b.querySelector('i').textContent = c || ''; b.querySelector('i').hidden = !c;
+  }
+  $('panel').setAttribute('aria-labelledby', `tab-${tab}`);
+}
+function go(k) { if (k === tab) return; tab = k; remember(); tasks.forEach(paint); refresh(); }
 function refresh() {
-  const v = visible(), fin = v.filter(t => t.state === 'done'), blobs = fin.filter(t => t.blob), before = v.reduce((s, t) => s + t.file.size, 0);
+  layout();
+  const v = visible(), fin = v.filter(t => t.state === 'done'), outs = fin.flatMap(t => t.outs || []), pics = fin.reduce((s, t) => s + (t.pics || 0), 0), before = v.reduce((s, t) => s + t.file.size, 0);
   for (const t of tasks) t.li.hidden = !v.includes(t);
-  $('empty').hidden = !!tasks.length; $('about').hidden = !!tasks.length || standalone; $('clear').hidden = !tasks.length || running;
+  $('empty').hidden = !!v.length; $('about').hidden = !!tasks.length || standalone; $('clear').hidden = !v.length || running;
   const after = v.reduce((s, t) => s + (t.state === 'done' ? t.size : t.file.size), 0);
-  $('totalText').textContent = !v.length ? 'Chưa có tệp nào' : fin.length ? `Tổng ${size(before)} còn` : `Tổng ${v.length} tệp`;
-  $('totalSize').textContent = v.length ? size(after) : '';
+  $('totalText').textContent = !v.length ? 'Chưa có tệp nào' : pics ? `Đã tạo ${pics} ảnh` : fin.length ? `Tổng ${size(before)} còn` : `Tổng ${v.length} tệp`;
+  $('totalSize').textContent = v.length ? size(pics ? fin.reduce((s, t) => s + t.size, 0) : after) : '';
   const todo = v.filter(t => !t.saved).length;
   $('go').disabled = !running && !todo;
-  $('go').textContent = running ? (stop ? 'Đang dừng…' : 'Dừng') : `${v.some(t => t.state !== 'wait') ? 'Nén lại' : 'Nén'}${todo ? ` ${todo} tệp` : ''}`;
-  $('save').hidden = running || !blobs.length; $('save').textContent = blobs.length > 1 ? `Tải ${blobs.length} tệp (.zip)` : 'Tải về';
-  $('go').classList.toggle('main', !blobs.length || running); $('go').classList.toggle('ghost', !!blobs.length && !running);
+  $('go').textContent = running ? (stop ? 'Đang dừng…' : 'Dừng') : tab === 'pdf' && toPics() ? outs.length ? 'Chuyển lại' : `Chuyển${todo ? ` ${todo} PDF` : ' PDF'} thành ảnh` : `${v.some(t => t.state !== 'wait') ? 'Nén lại' : 'Nén'}${todo ? ` ${todo} tệp` : ''}`;
+  $('save').hidden = running || !outs.length; $('save').textContent = outs.length < 2 ? 'Tải về' : `${way(outs) === 'share' ? 'Lưu' : 'Tải'} ${outs.length} ${pics ? 'ảnh' : 'tệp'}${way(outs) === 'zip' ? ' (.zip)' : ''}`;
+  $('go').classList.toggle('main', !outs.length || running); $('go').classList.toggle('ghost', !!outs.length && !running);
   $('save').className = 'main';
-  $('dirOpts').hidden = !tasks.some(t => t.path.length);
+  $('dirOpts').hidden = !tasks.filter(t => t.kind === tab).some(t => t.path.length);
   destNote();
   document.querySelectorAll('aside input,aside select').forEach(e => e.disabled = running);
   $('drop').disabled = $('pickDir').disabled = running;
 }
 function destNote() {
-  const d = $('dest').value; let n = '';
+  const pdf = tab === 'pdf', over = [...$('dest').options].find(o => o.value === 'overwrite');
   for (const o of $('dest').options) if (o.value !== 'download') o.disabled = !F.canFolder;
+  over.hidden = pdf; over.disabled ||= pdf; if (pdf && $('dest').value === 'overwrite') $('dest').value = 'download';
+  const d = $('dest').value; let n = '';
   if (!F.canFolder) n = self !== self.top ? 'Bản xem thử này chỉ tải về được, không lưu thẳng vào thư mục.' : 'Lưu thẳng vào thư mục chỉ có trên Chrome và Edge.';
   else if (d === 'folder') n = outDir ? `Sẽ lưu vào “${outDir.name}”.` : 'Trình duyệt sẽ hỏi thư mục khi bấm Nén.';
   else if (d === 'overwrite') n = 'Chỉ ghi đè được tệp thêm bằng nút Chọn cả thư mục hoặc kéo thả thư mục.';
@@ -81,16 +121,22 @@ function remove(t) { if (running) return; tasks.splice(tasks.indexOf(t), 1); t.l
 
 /* ---------- Thêm tệp ---------- */
 async function add(list) {
-  let skip = 0, dup = 0;
+  let skip = 0, dup = 0; const got = {};
   for (const f of list) {
-    const kind = F.kindOf(f.file.name) || (/^(image|video|audio)\//.exec(f.file.type) || [])[1];
+    const kind = F.kindOf(f.file.name) || (/^(image|video|audio)\//.exec(f.file.type) || [])[1] || (f.file.type === 'application/pdf' ? 'pdf' : '');
     if (!kind) { skip++; continue; }
     const key = [...f.path, f.file.name, f.file.size, f.file.lastModified].join('/');
     if (tasks.some(t => t.key === key)) { dup++; continue; }
-    const t = { ...f, kind, key, state: 'wait', p: 0 }; tasks.push(t); addRow(t);
+    const t = { ...f, kind, key, state: 'wait', p: 0 }; tasks.push(t); addRow(t); got[kind] = (got[kind] || 0) + 1; if (kind === 'pdf') look(t);
   }
-  if (skip || dup) toast([skip && `Bỏ qua ${skip} tệp không phải ảnh, video, âm thanh`, dup && `${dup} tệp đã có trong danh sách`].filter(Boolean).join('. '));
+  if (Object.keys(got).length && !got[tab]) go(Object.keys(KIND).find(k => got[k]));
+  const other = Object.keys(KIND).filter(k => k !== tab && got[k]).map(k => `${got[k]} tệp vào tab ${KIND[k]}`);
+  if (skip || dup || other.length) toast([other.length && `Đã đưa ${other.join(', ')}`, skip && `Bỏ qua ${skip} tệp chưa hỗ trợ`, dup && `${dup} tệp đã có trong danh sách`].filter(Boolean).join('. '));
   refresh();
+}
+async function look(t) {
+  try { Object.assign(t, await RZPdf.info(t)); } catch (e) { if (t.state === 'wait') Object.assign(t, { state: 'bad', note: e.message }); }
+  if (tasks.includes(t)) { paint(t); refresh(); }
 }
 const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { if (e.name !== 'AbortError') toast(e.message); } };
 $('drop').onclick = () => $('files').click();
@@ -100,20 +146,25 @@ $('pickDir').onclick = guard(async () => {
   if (!F.canFolder) return $('dirInput').click();
   const d = await showDirectoryPicker({ id: 'resize-in' }), l = []; for await (const f of F.walk(d)) l.push(f);
   l.sort((a, b) => [...a.path, a.file.name].join('/').localeCompare([...b.path, b.file.name].join('/'), 'vi'));
-  if (!l.length) return toast('Thư mục này không có ảnh, video hay âm thanh'); await add(l);
+  if (!l.length) return toast('Thư mục này không có tệp nào ReSize đọc được'); await add(l);
 });
 let depth = 0;
 addEventListener('dragenter', e => { e.preventDefault(); depth++; $('drop').classList.add('over'); });
 addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; $('drop').classList.remove('over'); } });
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', guard(async e => { e.preventDefault(); depth = 0; $('drop').classList.remove('over'); if (!running) await add(await F.fromDrop(e.dataTransfer)); }));
-$('clear').onclick = () => { tasks.splice(0).forEach(t => t.li.remove()); refresh(); };
+$('clear').onclick = () => { for (const t of tasks.filter(t => t.kind === tab)) { tasks.splice(tasks.indexOf(t), 1); t.li.remove(); } refresh(); };
 
 /* ---------- Tuỳ chọn ---------- */
-document.querySelectorAll('[name=level]').forEach(r => r.onchange = () => { $('quality').value = $('qOut').value = QUALITY[level()]; });
+document.querySelectorAll('[name=level]').forEach(r => r.onchange = () => { levels[tab] = +r.value; if (tab === 'image') $('quality').value = $('qOut').value = QUALITY[levels.image]; });
 $('quality').oninput = () => $('qOut').value = $('quality').value;
 $('dest').onchange = guard(async () => { outDir = null; destNote(); });
-document.querySelector('aside').addEventListener('change', () => { remember(); refresh(); });
+document.querySelector('aside').addEventListener('change', () => { remember(); tasks.forEach(paint); refresh(); });
+for (const k in KIND) $(`tab-${k}`).onclick = () => go(k);
+$('tabs').onkeydown = e => {
+  const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!d) return;
+  const ks = Object.keys(KIND), k = ks[(ks.indexOf(tab) + d + ks.length) % ks.length]; go(k); $(`tab-${k}`).focus();
+};
 
 /* ---------- Xử lý ---------- */
 let worker = null, inPage = false;
@@ -129,21 +180,39 @@ function image(file, opts, prog) {
     worker.postMessage({ id, file, opts });
   });
 }
-async function one(t, dest) {
-  Object.assign(t, { state: 'run', p: 0, note: '', blob: null }); paint(t); t.li.scrollIntoView({ block: 'nearest' });
+async function pics(t, { dest }, prog) {
+  const { out, pages } = await RZPdf.images(t, t.sel && [...t.sel].sort((a, b) => a - b), LIMIT, password(t), prog), base = F.split(t.file.name)[0];
+  const outs = out.map(o => ({ blob: o.blob, name: pages > 1 ? `${base}_trang-${o.page}.jpg` : `${base}.jpg`, dir: t.path }));
+  if (dest === 'folder') { for (const o of outs) await F.toFolder(outDir, t, o.blob, o.name, $('structure').checked, '_resize'); t.note = `Đã lưu vào ${outDir.name}`; }
+  else t.outs = outs;
+  Object.assign(t, { state: 'done', pages, pics: outs.length, size: outs.reduce((s, o) => s + o.blob.size, 0), top: Math.max(...outs.map(o => o.blob.size)) });
+}
+async function one(t, set) {
+  const { dest } = set;
+  Object.assign(t, { state: 'run', p: 0, note: '', outs: null, pics: 0 }); paint(t); t.li.scrollIntoView({ block: 'nearest' });
   let last = 0; const prog = p => { t.p = Math.min(1, p); const n = performance.now(); if (n - last > 80) { last = n; paint(t); } };
-  const r = t.kind === 'image' ? await image(t.file, { scale: +$('scale').value, quality: +$('quality').value, png: $('png').checked }, prog)
-    : await RZMedia[t.kind](t.file, { level: level(), height: +$('height').value, fps: +$('fps').value, mute: $('mute').checked, format: $('format').value }, prog);
+  if (t.kind === 'pdf' && set.pics) return pics(t, set, prog);
+  const r = t.kind === 'image' ? await image(t.file, set.image, prog) : t.kind === 'pdf' ? await RZPdf.compress(t, set.level, prog)
+    : await RZMedia[t.kind](t.file, { level: set.level, height: +$('height').value, fps: +$('fps').value, mute: $('mute').checked, format: $('format').value }, prog);
   if (r.keep) { t.state = 'kept'; t.note = r.keep; return; }
   const name = r.ext ? F.split(t.file.name)[0] + r.ext : t.file.name;
   t.size = r.blob.size; t.note = r.note || (r.ext && r.ext.toLowerCase() !== F.split(t.file.name)[1].toLowerCase() ? `Đổi sang ${r.ext.slice(1).toUpperCase()}` : '');
   if (dest === 'overwrite') { const n = await F.overwrite(t, r.blob, name); t.saved = true; t.note = `Đã ghi đè${n !== t.file.name ? ` thành ${n}` : ''}`; }
-  else if (dest === 'folder') { const n = await F.toFolder(outDir, t, r.blob, name, $('structure').checked, +$('scale').value < 1 && t.kind === 'image' ? '_resize' : '_compressed'); t.note = `Đã lưu ${n}`; }
-  else { t.blob = r.blob; t.name = name; }
+  else if (dest === 'folder') { const n = await F.toFolder(outDir, t, r.blob, name, $('structure').checked, t.kind === 'image' && (set.image.limit || set.image.scale < 1) ? '_resize' : '_compressed'); t.note = `Đã lưu ${n}`; }
+  else t.outs = [{ blob: r.blob, name, dir: t.path }];
   t.state = 'done';
 }
 async function start() {
   const dest = $('dest').value; let list = visible().filter(t => !t.saved);
+  const set = { dest, level: levels[tab], pics: toPics(), image: get('goal') === 'limit' ? { limit: LIMIT, scale: 1, quality: 80, png: true } : { scale: +$('scale').value, floor: +$('scale').value >= .5 ? FLOOR : 0, quality: +$('quality').value, png: $('png').checked } };
+  if (tab === 'pdf' && !set.pics) {
+    const s = list.filter(t => t.sign);
+    if (s.length) {
+      const all = s.length === list.length;
+      const yes = await ask('PDF có chữ ký số', `${s.length === 1 ? s[0].file.name : `${s.length} tệp`} có chữ ký số, ví dụ hoá đơn điện tử. Bản nén sẽ mất hiệu lực chữ ký, bản gốc vẫn còn nguyên.`, 'Vẫn nén', all ? 'Thôi' : 'Bỏ qua tệp có chữ ký');
+      if (!yes) { if (all) return; list = list.filter(t => !t.sign); }
+    }
+  }
   if (dest === 'folder') { outDir ??= await showDirectoryPicker({ id: 'resize-out', mode: 'readwrite' }); if (!await F.allow(outDir)) return toast('Chưa được cấp quyền ghi vào thư mục'); }
   if (dest === 'overwrite') {
     const ok = list.filter(t => t.handle && t.root);
@@ -153,30 +222,76 @@ async function start() {
     for (const r of new Set(list.map(t => t.root))) if (!await F.allow(r)) return toast('Chưa được cấp quyền ghi vào thư mục');
   }
   running = true; stop = false; let lock; try { lock = await navigator.wakeLock?.request('screen'); } catch {}
-  for (const t of list) Object.assign(t, { state: 'wait', note: '', blob: null });
+  for (const t of list) Object.assign(t, { state: 'wait', note: '', outs: null, pics: 0 });
   tasks.forEach(paint); refresh();
   for (const t of list) {
     if (stop) break;
-    try { await one(t, dest); } catch (e) { if (stop) Object.assign(t, { state: 'wait', note: 'Đã dừng' }); else { console.error(e); Object.assign(t, { state: 'bad', note: e.message || 'Có lỗi khi xử lý' }); } }
+    try { await one(t, set); } catch (e) { if (stop) Object.assign(t, { state: 'wait', note: 'Đã dừng' }); else { console.error(e); Object.assign(t, { state: 'bad', note: e.message || 'Có lỗi khi xử lý' }); } }
     paint(t); refresh();
   }
   running = false; lock?.release?.().catch(() => {}); tasks.forEach(paint); refresh();
   const n = s => list.filter(t => t.state === s).length;
   toast(stop ? 'Đã dừng' : [`Xong ${n('done')} tệp`, n('kept') && `${n('kept')} tệp giữ nguyên`, n('bad') && `${n('bad')} tệp lỗi`].filter(Boolean).join(', '));
 }
-$('go').onclick = guard(async () => { if (running) { stop = true; refresh(); worker?.stopNow?.(); RZMedia.cancel(); } else await start(); });
+$('go').onclick = guard(async () => { if (running) { stop = true; refresh(); worker?.stopNow?.(); RZMedia.cancel(); RZPdf.cancel(); } else await start(); });
 
 /* ---------- Lưu ---------- */
-const save = guard(async t => {
-  const f = new File([t.blob], t.name, { type: t.blob.type });
-  /* trên điện thoại, bảng chia sẻ cho phép lưu thẳng vào Ảnh hoặc gửi đi */
-  if (touch && !self.claude?.use && navigator.canShare?.({ files: [f] })) return navigator.share({ files: [f] });
-  await F.download(t.blob, t.name);
+const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const fileOf = o => new File([o.blob], o.name, { type: o.blob.type });
+/* iPhone: bảng chia sẻ cho lưu thẳng vào Ảnh. Android: tải từng ảnh để có ngay trong thư viện. Máy tính: gói .zip */
+function way(outs) {
+  if (self.claude?.use) return outs.length > 1 ? 'zip' : 'each';
+  if (ios && navigator.canShare?.({ files: outs.map(fileOf) })) return 'share';
+  return outs.length === 1 || (touch && outs.length <= 30) ? 'each' : 'zip';
+}
+const save = guard(async (outs, title = 'ReSize') => {
+  let w = way(outs);
+  if (w === 'share') try { return await navigator.share({ files: outs.map(fileOf) }); } catch (e) { if (e.name === 'AbortError') return; w = outs.length > 1 ? 'zip' : 'each'; }
+  if (w === 'each') { for (const [i, o] of outs.entries()) { if (i) await new Promise(r => setTimeout(r, 400)); await F.download(o.blob, o.name); } return; }
+  await F.download(await F.zip(outs.map(o => ({ blob: o.blob, name: [...($('structure').checked ? o.dir : []), o.name].join('/') }))), `${F.split(title)[0] || title}.zip`);
 });
-$('save').onclick = guard(async () => {
-  const l = visible().filter(t => t.state === 'done' && t.blob); if (l.length === 1) return save(l[0]);
-  $('save').disabled = true;
-  try { await F.download(await F.zip(l.map(t => ({ blob: t.blob, name: [...($('structure').checked ? t.path : []), t.name].join('/') }))), 'ReSize.zip'); } finally { $('save').disabled = false; }
+$('save').onclick = async () => { $('save').disabled = true; try { await save(visible().flatMap(t => t.state === 'done' && t.outs || [])); } finally { $('save').disabled = false; } };
+
+/* ---------- Chọn trang PDF ---------- */
+/* "1-3, 5" thành tập số trang; null nếu gõ sai */
+function parse(text, max) {
+  const s = new Set();
+  for (const p of text.split(/[,;\s]+/).filter(Boolean).join(',').replace(/,?-,?/g, '-').split(',')) {
+    const m = /^(\d+)(?:-(\d+))?$/.exec(p); if (!m) return null;
+    const a = +m[1], b = +(m[2] || m[1]); if (a < 1 || b > max || a > b) return null;
+    for (let i = a; i <= b; i++) s.add(i);
+  }
+  return s;
+}
+function brief(s) {
+  const a = [...s].sort((x, y) => x - y), r = [];
+  for (let i = 0; i < a.length; i++) { const f = a[i]; while (a[i + 1] === a[i] + 1) i++; r.push(f === a[i] ? f : `${f}-${a[i]}`); }
+  return r.join(', ');
+}
+const pick = guard(async t => {
+  const doc = await RZPdf.open(t, password(t)), max = t.pages = doc.numPages, d = $('pick'), grid = $('pickGrid'); t.locked = false;
+  let sel = new Set(t.sel || Array.from({ length: max }, (_, i) => i + 1)), queue = Promise.resolve(), open = true;
+  const show = typing => {
+    [...grid.children].forEach((b, i) => b.setAttribute('aria-pressed', sel.has(i + 1)));
+    if (!typing) $('pickText').value = brief(sel);
+    $('pickCount').textContent = sel.size ? `Đã chọn ${sel.size}/${max} trang` : 'Chưa chọn trang nào'; $('pickOk').disabled = !sel.size;
+  };
+  const seen = new IntersectionObserver(es => es.forEach(e => {
+    if (!e.isIntersecting) return; seen.unobserve(e.target);
+    queue = queue.then(async () => { if (open) e.target.firstChild.replaceChildren(await RZPdf.thumb(doc, +e.target.dataset.n, 220)); }).catch(() => {});
+  }), { root: grid, rootMargin: '200px' });
+  grid.replaceChildren(...Array.from({ length: max }, (_, i) => {
+    const b = document.createElement('button'); b.type = 'button'; b.dataset.n = i + 1; b.innerHTML = '<span></span><b></b>'; b.lastChild.textContent = i + 1; b.setAttribute('aria-label', `Trang ${i + 1}`);
+    b.onclick = () => { sel.has(i + 1) ? sel.delete(i + 1) : sel.add(i + 1); show(); }; seen.observe(b); return b;
+  }));
+  $('pickName').textContent = t.file.name;
+  $('pickText').oninput = () => { const s = parse($('pickText').value, max); if (s) { sel = s; show(true); } else { $('pickCount').textContent = `Gõ số trang từ 1 đến ${max}, ví dụ 1-3, 5`; $('pickOk').disabled = true; } };
+  $('pickAll').onclick = () => { sel = new Set(Array.from({ length: max }, (_, i) => i + 1)); show(); };
+  $('pickNone').onclick = () => { sel = new Set(); show(); };
+  $('pickForm').onsubmit = e => { e.preventDefault(); if ($('pickOk').disabled) return; t.sel = sel.size === max ? null : sel; d.close(); };
+  $('pickNo').onclick = () => d.close();
+  d.onclose = () => { open = false; seen.disconnect(); grid.replaceChildren(); queue.then(() => RZPdf.close(doc)); paint(t); refresh(); };
+  show(); d.showModal();
 });
 addEventListener('beforeunload', e => { if (running) e.preventDefault(); });
 refresh();
@@ -185,7 +300,6 @@ refresh();
 {
   const own = self === self.top && isSecureContext && location.protocol.startsWith('http');
   const installed = standalone;
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   let prompt = null; const show = on => $('install').hidden = !on;
   if (own && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); prompt = e; show(!installed); });

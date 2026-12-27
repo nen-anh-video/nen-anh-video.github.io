@@ -47,14 +47,15 @@ h1{margin:0 auto 0 0;font-size:24px;line-height:1.1}
 #list .act{grid-row:1/3;grid-column:3;width:44px;height:44px;border:0;border-radius:10px;background:none;display:grid;place-items:center}
 #list .act:hover{background:var(--bg2)}
 #list .info{grid-row:1/3}
-aside{padding:16px 20px;display:flex;flex-direction:column;gap:8px}
+aside{padding:16px 20px;display:flex;flex-direction:column;gap:14px}
 fieldset{border:0;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;position:relative}
+.two{grid-template-columns:repeat(2,minmax(0,1fr))}
 legend{font-weight:600;padding:0;margin-bottom:8px}
-#levels label{position:relative}
-#levels input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
-#levels span{display:grid;place-items:center;min-height:48px;border-radius:10px;background:var(--bg2);font-weight:600}
-#levels input:checked+span{background:var(--ink);color:#fff;font-weight:700}
-#levels input:focus-visible+span{outline:3px solid var(--ink);outline-offset:2px}
+.seg label{position:relative}
+.seg input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+.seg span{display:grid;place-items:center;min-height:48px;border-radius:10px;background:var(--bg2);font-weight:600}
+.seg input:checked+span{background:var(--ink);color:#fff;font-weight:700}
+.seg input:focus-visible+span{outline:3px solid var(--ink);outline-offset:2px}
 summary{min-height:48px;display:flex;align-items:center;justify-content:space-between;font-weight:600;cursor:pointer;list-style:none}
 summary::-webkit-details-marker{display:none}
 summary::after{content:"";width:9px;height:9px;border:solid var(--ink);border-width:0 2px 2px 0;transform:rotate(45deg) translate(-3px,-3px);margin-right:6px}
@@ -67,25 +68,47 @@ select{appearance:none;font-size:16px;font-weight:400;width:100%;min-height:46px
 .range input{grid-column:1/3;width:100%;height:32px;margin:0;accent-color:var(--ink)}
 .check{display:flex;align-items:center;gap:10px;min-height:44px}
 .check input{width:20px;height:20px;margin:0;accent-color:var(--ink);flex:none}
-.note{margin:-6px 0 0;font-size:13px;color:var(--soft)}
+.note{margin:0;font-size:13px;color:var(--soft)}
 footer{position:sticky;bottom:0;margin-top:auto;background:#fff;border-top:1px solid var(--line);padding:12px 20px max(16px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}
 #total{margin:0;display:flex;justify-content:space-between;align-items:baseline;gap:12px}
 #total b{font-size:24px;line-height:1.2;white-space:nowrap}
 .acts{display:flex;gap:10px}
 .acts>*{flex:1 1 0;padding:0 10px}
+#tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-bottom:1px solid var(--line)}
+#tabs button{position:relative;background:none;border:0;border-bottom:4px solid transparent;min-height:56px;padding:4px 2px;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:600;color:var(--soft)}
+#tabs [aria-selected=true]{color:var(--ink);font-weight:700;border-bottom-color:var(--yellow)}
+#tabs i{font:700 12px/20px BVN,BVNvi,sans-serif;min-width:20px;padding:0 5px;border-radius:10px;background:var(--ink);color:#fff;text-align:center}
+#list .pages{font-size:13px;min-height:44px;padding:0;text-align:left}
+input[type=text],input[type=password]{font-size:16px;font-weight:400;width:100%;min-height:46px;border:1.5px solid var(--line);border-radius:12px;padding:0 14px;background:#fff}
+#askPass{margin-bottom:20px}
+#pick{width:min(720px,calc(100vw - 32px));max-height:calc(100dvh - 32px)}
+#pick[open],#pickForm{display:flex;flex-direction:column}
+#pickForm{flex:1;min-height:0;gap:10px}
+#pick h2,#pick p{margin:0}
+#pickForm>:not(#pickGrid){flex:none}
+#pickName{color:var(--soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row{display:flex;align-items:center;gap:14px;font-size:14px}
+.row span{margin-right:auto}
+#pickGrid{flex:1;min-height:180px;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:12px;padding:4px;align-content:start}
+#pickGrid button{border:2px solid var(--line);border-radius:10px;background:#fff;padding:6px;display:flex;flex-direction:column;gap:4px;align-items:center}
+#pickGrid button[aria-pressed=true]{border-color:var(--ink);background:var(--yellow)}
+#pickGrid button[aria-pressed=false] span{opacity:.45}
+#pickGrid span{width:100%;aspect-ratio:3/4;display:grid;place-items:center;background:#fff;overflow:hidden}
+#pickGrid canvas{max-width:100%;max-height:100%}
 dialog{border:0;border-radius:16px;padding:24px;width:min(440px,calc(100vw - 32px));color:inherit}
 dialog::backdrop{background:rgb(0 0 0/.5)}
 dialog h2{margin:0 0 8px;font-size:20px}
 dialog p{margin:0 0 20px}
 #toast{position:fixed;left:50%;bottom:150px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:12px;padding:12px 18px;max-width:calc(100vw - 32px);opacity:0;pointer-events:none;transition:opacity .2s}
 #toast.on{opacity:1}
-@media(max-width:899px){main{display:contents}main>*,main>#list,main>#empty,main>#about{margin-inline:20px}header{padding-top:max(16px,env(safe-area-inset-top));box-sizing:content-box}main>:not(header){margin-top:12px}#about{order:2;margin-top:12px}aside{order:1}footer{order:3}}
+@media(max-width:599px){#tabs button{flex-direction:column;gap:2px;font-size:13px;min-height:60px}#tabs i{position:absolute;top:2px;left:calc(50% + 8px)}}
+@media(max-width:899px){main{display:contents}main>*,main>#panel,main>#empty,main>#about{margin-inline:20px}header{padding-top:max(16px,env(safe-area-inset-top));box-sizing:content-box}main>:not(header){margin-top:12px}#about{order:2;margin-top:12px}aside{order:1}footer{order:3}}
 @media(min-width:900px){
   #app{height:100%;display:grid;grid-template-columns:minmax(0,1fr) 360px;grid-template-rows:minmax(0,1fr) auto}
   main{grid-row:1/3;padding:20px 28px 28px;overflow-y:auto;gap:16px}
   #drop{min-height:140px;flex:none}
   aside{background:var(--bg2);padding:28px 28px 12px;overflow-y:auto}
-  aside #levels span{background:#fff}
+  aside .seg span{background:#fff}
   summary{display:none}
   footer{background:var(--bg2);border:0;padding:14px 28px 28px}
   footer .main:disabled{background:var(--line)}

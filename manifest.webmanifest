@@ -2,7 +2,7 @@
  "id": "./",
  "name": "ReSize",
  "short_name": "ReSize",
- "description": "Nén ảnh, video và âm thanh ngay trên máy",
+ "description": "Nén ảnh, video, âm thanh, PDF và chuyển PDF thành ảnh ngay trên máy",
  "lang": "vi",
  "start_url": "./",
  "scope": "./",

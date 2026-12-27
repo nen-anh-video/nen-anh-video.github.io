@@ -168,26 +168,72 @@ function gif(bytes, scale, colors, tol, progress) {
   return { out: run(false) || run(true), w, h, frames: frames.length };
 }
 
+/* ---------- Ép dưới một dung lượng ----------
+   Tìm bản nét nhất vẫn dưới mức `limit` (byte): giữ chất lượng từ 75 trở lên, không đủ thì mới thu nhỏ dần.
+   wrap: hàm gắn thêm thông tin chụp vào dữ liệu đã nén. */
+const LOW = .75, HIGH = .95;
+async function fit(src, sw, sh, type, limit, wrap) {
+  let s = Math.min(1, Math.sqrt(12e6 / (sw * sh)));
+  for (let i = 0; i < 16; i++) {
+    const w = scaled(sw, s), h = scaled(sh, s), [c] = draw(src, sw, sh, w, h, type === 'image/jpeg' ? JPEG_BG : null);
+    const enc = async q => {
+      const b = await toBlob(c, type, q); if (b.type !== type) throw Object.assign(new Error('Trình duyệt này không xuất được định dạng ảnh'), { code: 'type' });
+      return wrap ? new Blob([wrap(new Uint8Array(await b.arrayBuffer()), w, h)], { type }) : b;
+    };
+    let best = await enc(LOW);
+    if (best.size <= limit) {
+      const top = await enc(HIGH); if (top.size <= limit) return { blob: top, w, h };
+      for (let lo = LOW, hi = HIGH, k = 0; k < 4; k++) { const q = (lo + hi) / 2, b = await enc(q); if (b.size <= limit) { best = b; lo = q; } else hi = q; }
+      return { blob: best, w, h };
+    }
+    if (w < 64 && h < 64) break;
+    s *= Math.max(.3, Math.min(.93, Math.sqrt(limit / best.size) * .97));
+  }
+  throw new Error('Không đưa được ảnh về dưới 1 MB');
+}
+/* Ảnh vốn nhỏ thì không thu thêm: cạnh dài không xuống dưới `floor` điểm ảnh. */
+const keepSharp = (w, h, o) => o.floor ? Math.min(1, Math.max(o.scale, o.floor / Math.max(w, h))) : o.scale;
+
 /* ---------- Cửa vào ----------
-   o: { scale 0..1, quality 1..95, png: bool }  →  { blob, ext } | { keep: lý do } */
+   o: { scale 0..1, floor, quality 1..95, png: bool, limit: byte }  →  { blob, ext, note } | { keep: lý do }
+   Có limit thì bỏ qua scale và quality. */
 async function process(file, o, progress = () => {}) {
   const bytes = new Uint8Array(await file.arrayBuffer()), kind = sniff(bytes, file.name);
   if (!kind) throw new Error('Không nhận ra định dạng ảnh');
-  const resized = o.scale !== 1, smaller = n => n < file.size;
+  const L = o.limit, smaller = n => n < file.size;
+  if (L && file.size <= L) return { keep: 'Đã dưới 1 MB, giữ bản gốc' };
   const KEEP = { keep: 'Tệp đã gọn sẵn, giữ bản gốc' };
 
   if (kind === 'gif') {
-    const q = o.quality, r = gif(bytes, o.scale, q >= 88 ? 256 : q >= 70 ? 128 : 64, q >= 88 ? 0 : q >= 70 ? 12 : 24, progress);
+    if (L) {
+      const g = parseGIF(bytes.buffer).lsd;
+      for (let s = Math.min(1, Math.sqrt(4e6 / (g.width * g.height))), i = 0; i < 8; i++) {
+        const { out, w, h } = gif(bytes, s, i ? 64 : 128, i ? 24 : 12, p => progress(1 - (1 - p) / (i + 1)));
+        if (out.length <= L) return { blob: new Blob([out], { type: 'image/gif' }), ext: '', note: `${w} × ${h}` };
+        if (w < 32) break;
+        s *= Math.max(.3, Math.min(.9, Math.sqrt(L / out.length)));
+      }
+      throw new Error('Không đưa được ảnh động này về dưới 1 MB');
+    }
+    const { width: gw, height: gh } = parseGIF(bytes.buffer).lsd, q = o.quality, r = gif(bytes, keepSharp(gw, gh, o), q >= 88 ? 256 : q >= 70 ? 128 : 64, q >= 88 ? 0 : q >= 70 ? 12 : 24, progress);
     return smaller(r.out.length) ? { blob: new Blob([r.out], { type: 'image/gif' }), ext: '' } : KEEP;
   }
   const chunks = kind === 'png' ? pngChunks(bytes) : null, wp = kind === 'webp' ? riff(bytes) : null;
-  if (chunks?.some(c => c.id === 'acTL') || wp?.some(c => c.id === 'ANIM')) return { keep: 'Ảnh động PNG/WebP, giữ bản gốc để không mất chuyển động' };
+  if (chunks?.some(c => c.id === 'acTL') || wp?.some(c => c.id === 'ANIM')) {
+    if (L) throw new Error('Ảnh động PNG/WebP, chưa đưa về dưới 1 MB được');
+    return { keep: 'Ảnh động PNG/WebP, giữ bản gốc để không mất chuyển động' };
+  }
 
   const im = await decode(file, bytes, kind);
-  if (im.keep) return im;
+  if (im.keep) { if (L) throw new Error('Tệp TIFF nhiều trang, chưa đưa về dưới 1 MB được'); return im; }
   try {
-    const w = scaled(im.w, o.scale), h = scaled(im.h, o.scale);
     progress(.3);
+    let exif = null;
+    if (kind === 'jpeg') exif = jpegExif(bytes);
+    if (kind === 'webp') { exif = wp.find(k => k.id === 'EXIF')?.data.slice() || null; if (exif && str(exif, 0, 4) === 'Exif') exif = exif.slice(6); }
+    if (exif) orientation(exif, 1);
+    if (L) return await under(im, kind, L, exif);
+    const scale = keepSharp(im.w, im.h, o), resized = scale !== 1, w = scaled(im.w, scale), h = scaled(im.h, scale);
     if (kind === 'png') {
       const [c, x] = draw(im.src, im.w, im.h, w, h);
       const list = [new Uint8Array(await (await toBlob(c, 'image/png')).arrayBuffer())];
@@ -208,10 +254,6 @@ async function process(file, o, progress = () => {}) {
       if (kind !== 'heic' && hasAlpha(x.getImageData(0, 0, w, h).data)) { type = 'image/png'; ext = '.png'; }
     }
     if (type === 'image/jpeg') { x.globalCompositeOperation = 'destination-over'; x.fillStyle = JPEG_BG; x.fillRect(0, 0, w, h); }
-    let exif = null;
-    if (kind === 'jpeg') exif = jpegExif(bytes);
-    if (kind === 'webp') { exif = wp.find(k => k.id === 'EXIF')?.data.slice() || null; if (exif && str(exif, 0, 4) === 'Exif') exif = exif.slice(6); }
-    if (exif) orientation(exif, 1);
     /* Nếu ra to hơn bản gốc thì hạ dần chất lượng (chỉ khi đổi kích thước hoặc đổi định dạng) */
     for (let q = o.quality; ; q -= 12) {
       const b = await toBlob(c, type, q / 100);
@@ -223,5 +265,28 @@ async function process(file, o, progress = () => {}) {
     }
   } finally { im.close?.(); }
 }
-self.RZImage = { process };
+async function under(im, kind, limit, exif) {
+  const dims = r => `${r.w} × ${r.h}`;
+  if (!['jpeg', 'webp', 'heic'].includes(kind)) {
+    let s = Math.min(1, Math.sqrt(12e6 / (im.w * im.h))), clear;
+    for (let i = 0; i < 12; i++) {
+      const w = scaled(im.w, s), h = scaled(im.h, s), d = draw(im.src, im.w, im.h, w, h)[1].getImageData(0, 0, w, h).data;
+      clear ??= hasAlpha(d);
+      if (kind !== 'png' && !clear) break;
+      const out = UPNG.encode([d.buffer], w, h, 256);
+      if (out.byteLength <= limit) return { blob: new Blob([out], { type: 'image/png' }), ext: kind === 'png' ? '' : '.png', note: dims({ w, h }) };
+      if (!clear) break; /* ảnh chụp lưu dạng PNG: JPG nét hơn nhiều ở cùng dung lượng */
+      s *= Math.max(.3, Math.min(.9, Math.sqrt(limit / out.byteLength)));
+    }
+    if (clear) throw new Error('Không đưa được ảnh về dưới 1 MB');
+  }
+  if (kind === 'webp') {
+    try { const r = await fit(im.src, im.w, im.h, 'image/webp', limit, exif && ((b, w, h) => webpWithExif(b, exif, w, h))); return { blob: r.blob, ext: '', note: dims(r) }; }
+    catch (e) { if (e.code !== 'type') throw e; }
+  }
+  const r = await fit(im.src, im.w, im.h, 'image/jpeg', limit, exif && (b => jpegWithExif(b, exif)));
+  return { blob: r.blob, ext: kind === 'jpeg' ? '' : '.jpg', note: `${kind === 'jpeg' ? '' : 'Đổi sang JPG, '}${dims(r)}` };
+}
+const jpeg = (src, sw, sh, w, h, q) => toBlob(draw(src, sw, sh, w, h, JPEG_BG)[0], 'image/jpeg', q);
+self.RZImage = { process, fit, jpeg };
 })();

@@ -53,6 +53,9 @@ h1{margin:0 auto 0 0;font-size:24px;line-height:1.1}
 #list .act{grid-row:1/3;grid-column:3;width:44px;height:44px;border:0;border-radius:10px;background:none;display:grid;place-items:center}
 #list .act:hover{background:var(--bg2)}
 #list .info{grid-row:1/3}
+#left{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;background:#fff6c2;border-radius:12px;padding:10px 14px;font-size:14px}
+#left .ghost{min-height:44px;flex:1 1 auto}
+#left p{margin:0;flex:1 1 200px;font-weight:600}
 aside{padding:16px 20px;display:flex;flex-direction:column;gap:14px}
 fieldset{border:0;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;position:relative}
 .two{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -105,7 +108,7 @@ dialog{border:0;border-radius:16px;padding:24px;width:min(440px,calc(100vw - 32p
 dialog::backdrop{background:rgb(0 0 0/.5)}
 dialog h2{margin:0 0 8px;font-size:20px}
 dialog p{margin:0 0 20px}
-#toast{position:fixed;left:50%;bottom:150px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:12px;padding:12px 18px;max-width:calc(100vw - 32px);opacity:0;pointer-events:none;transition:opacity .2s}
+#toast{position:fixed;left:50%;bottom:250px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:12px;padding:12px 18px;max-width:calc(100vw - 32px);opacity:0;pointer-events:none;transition:opacity .2s}
 #toast.on{opacity:1}
 @media(max-width:599px){#tabs button{flex-direction:column;gap:2px;font-size:13px;min-height:60px}#tabs i{position:absolute;top:2px;left:calc(50% + 8px)}}
 @media(max-width:899px){main{display:contents}main>*,main>#panel,main>#empty,main>#setup,main>#about{margin-inline:20px}header{padding-top:max(16px,env(safe-area-inset-top));box-sizing:content-box}main>:not(header){margin-top:12px}#about{order:2;margin-top:12px}aside{order:1}footer{order:3}}

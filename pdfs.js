@@ -74,12 +74,12 @@ async function render(page, scale) {
 async function thumb(doc, n, width) {
   const page = await doc.getPage(n), c = await render(page, width / page.getViewport({ scale: 1 }).width); page.cleanup(); return c;
 }
-/* pages: danh sách số trang, null là tất cả */
-async function images(t, pages, limit, password, progress) {
+/* choose(tổng số trang) trả về danh sách trang cần lấy */
+async function images(t, choose, limit, password, progress) {
   stopped = false;
   const doc = await open(t, password), out = [];
   try {
-    pages ??= Array.from({ length: doc.numPages }, (_, i) => i + 1);
+    const pages = choose(doc.numPages); if (!pages.length) throw new Error('Lượt này đã đủ trang, để lượt sau');
     const digits = Math.max(2, String(doc.numPages).length);
     for (const [i, n] of pages.entries()) {
       if (stopped) throw STOP();

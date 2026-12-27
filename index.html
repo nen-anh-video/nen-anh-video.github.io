@@ -59,7 +59,7 @@
     <section id="about">
       <div data-for="image">
         <h2>Nén ảnh, giảm dung lượng ảnh</h2>
-        <p>Thêm ảnh rồi bấm Nén. Mặc định ảnh thu còn 50% kích thước, có thể đổi sang 90%, 70%, 30%, 15% hoặc giữ nguyên. Nén được nhiều ảnh cùng lúc.</p>
+        <p>Thêm ảnh rồi bấm Nén. Mặc định ảnh thu còn 50% kích thước, có thể đổi sang 90%, 70%, 30%, 15% hoặc giữ nguyên. Mỗi lượt nén tối đa 50 ảnh.</p>
         <h2>Giảm dung lượng ảnh xuống dưới 1&nbsp;MB</h2>
         <p>Nhiều ứng dụng chỉ nhận ảnh dưới 1 MB. Chọn Dưới 1 MB, ReSize tự tìm bản nét nhất mà vẫn lọt mức này.</p>
         <h3>Nén ảnh có làm ảnh bị mờ không?</h3>
@@ -69,7 +69,7 @@
       </div>
       <div data-for="video">
         <h2>Nén video, giảm dung lượng video</h2>
-        <p>Hạ độ phân giải xuống 1080p, 720p hoặc 480p, giảm số hình mỗi giây hoặc bỏ tiếng để video nhẹ hơn khi gửi. Kết quả là tệp MP4.</p>
+        <p>Hạ độ phân giải xuống 1080p, 720p hoặc 480p, giảm số hình mỗi giây hoặc bỏ tiếng để video nhẹ hơn khi gửi. Kết quả là tệp MP4. Mỗi lượt tối đa 2 video, mỗi video dưới 1 GB.</p>
         <h3>Dùng được những định dạng video nào?</h3>
         <p>MP4, MOV, MKV, WebM. Trên iPhone cần iOS 26 trở lên.</p>
         <h3>Nén video mất bao lâu?</h3>
@@ -77,7 +77,7 @@
       </div>
       <div data-for="audio">
         <h2>Nén âm thanh, giảm dung lượng tệp ghi âm</h2>
-        <p>Đổi tệp ghi âm WAV, FLAC hoặc MP3 dung lượng lớn sang M4A hay MP3 nhỏ hơn.</p>
+        <p>Đổi tệp ghi âm WAV, FLAC hoặc MP3 dung lượng lớn sang M4A hay MP3 nhỏ hơn. Mỗi lượt tối đa 5 tệp.</p>
         <h3>Nên chọn M4A hay MP3?</h3>
         <p>M4A thường rõ tiếng hơn ở cùng dung lượng. MP3 mở được trên hầu hết thiết bị.</p>
         <h3>Dùng được những định dạng âm thanh nào?</h3>
@@ -85,9 +85,9 @@
       </div>
       <div data-for="pdf">
         <h2>Chuyển PDF thành ảnh JPG</h2>
-        <p>Mỗi trang PDF thành một ảnh dưới 1 MB, chọn được trang cần lấy. Tiện khi cần nộp hồ sơ qua ứng dụng chỉ nhận ảnh.</p>
+        <p>Mỗi trang PDF thành một ảnh dưới 1 MB, chọn được trang cần lấy, mỗi lượt tối đa 10 trang. Tiện khi cần nộp hồ sơ qua ứng dụng chỉ nhận ảnh.</p>
         <h2>Nén PDF, giảm dung lượng PDF</h2>
-        <p>Thu nhỏ ảnh nằm trong PDF, giữ nguyên chữ. Bản scan giảm được nhiều nhất.</p>
+        <p>Thu nhỏ ảnh nằm trong PDF, giữ nguyên chữ. Bản scan giảm được nhiều nhất. Mỗi lượt tối đa 5 tệp.</p>
         <h3>PDF có chữ ký số thì sao?</h3>
         <p>Bản nén sẽ mất hiệu lực chữ ký, nên ReSize hỏi lại trước khi nén. Bản gốc vẫn còn nguyên.</p>
         <h3>PDF có mật khẩu có dùng được không?</h3>
@@ -136,6 +136,7 @@
   </aside>
 
   <footer>
+    <div id="left" role="status" hidden><p id="leftText"></p><button type="button" id="next" class="ghost" hidden>Làm lượt tiếp theo</button></div>
     <p id="total" aria-live="polite"><span id="totalText">Chưa có tệp nào</span><b id="totalSize"></b></p>
     <div class="acts"><button type="button" id="save" class="main" hidden></button><button type="button" id="go" class="main" disabled>Nén</button></div>
   </footer>

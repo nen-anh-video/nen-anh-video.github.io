@@ -350,15 +350,24 @@ refresh();
 /* ---------- Cài thành ứng dụng ---------- */
 {
   const own = self === self.top && isSecureContext && location.protocol.startsWith('http');
-  const installed = standalone;
-  let prompt = null; const show = on => $('install').hidden = !on;
+  const ua = navigator.userAgent, android = /Android/.test(ua), phone = (ios || android) && !standalone;
+  /* Safari thật có "Version/" và "Safari/"; trình duyệt khác hoặc trang mở trong Zalo, Facebook thì không */
+  const safari = ios && /Version\/[\d.]+.*Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS|Zalo|FBA[NV]|Instagram|Line\//.test(ua);
+  const HOME = 'https://nen-anh-video.github.io/';
+  let prompt = null;
+  /* Điện thoại luôn thấy nút khi chưa mở từ ứng dụng đã cài; máy tính chỉ thấy khi trình duyệt cho cài */
+  const show = () => { $('install').hidden = !(phone || prompt && !standalone); $('setupGo').hidden = !phone; };
   if (own && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-  addEventListener('beforeinstallprompt', e => { e.preventDefault(); prompt = e; show(!installed); });
-  addEventListener('appinstalled', () => { prompt = null; show(false); toast('Đã cài ReSize'); });
-  if (own && ios && !installed) show(true);
-  $('install').onclick = async () => {
-    if (prompt) { const p = prompt; prompt = null; show(false); return p.prompt(); }
-    await ask('Cài ReSize lên iPhone', 'Mở trang này bằng Safari, bấm nút Chia sẻ, rồi chọn “Thêm vào MH chính”.', 'Đã hiểu');
-  };
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); prompt = e; show(); });
+  addEventListener('appinstalled', () => { prompt = null; show(); toast('Đã cài ReSize, mở từ màn hình chính'); });
+  show();
+  $('install').onclick = $('setupGo').onclick = guard(async () => {
+    if (prompt) { const p = prompt; prompt = null; show(); return void await p.prompt(); }
+    if (!own) return void await ask('Mở trang chính để cài', `Bản đang mở không cài được. Hãy mở ${HOME} bằng ${ios ? 'Safari' : 'Chrome'} rồi bấm Cài ứng dụng.`, 'Đã hiểu', 'Đóng');
+    if (safari) return void await ask('Cài ReSize lên iPhone', '1. Bấm nút Chia sẻ của Safari.\n2. Kéo xuống, chọn “Thêm vào MH chính”.\n3. Bấm Thêm.', 'Đã hiểu', 'Đóng');
+    if (ios) { if (await ask('Mở bằng Safari để cài', `Trình duyệt đang dùng có thể không cài được. Bấm Chép địa chỉ, mở Safari, dán vào rồi bấm Cài ứng dụng.`, 'Chép địa chỉ', 'Đóng')) { await navigator.clipboard.writeText(HOME); toast('Đã chép địa chỉ'); } return; }
+    if (await ask('Cài ReSize lên Android', '1. Bấm nút ⋮ ở góc trên bên phải trình duyệt.\n2. Chọn “Thêm vào màn hình chính” hoặc “Cài đặt ứng dụng”.\n\nKhông thấy mục này thì bấm Mở bằng Chrome rồi làm lại. Nếu đã cài rồi, tìm ReSize trong danh sách ứng dụng của máy.', 'Mở bằng Chrome', 'Đóng'))
+      location.href = `intent://${location.host}${location.pathname}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(HOME)};end`;
+  });
 }
 })();

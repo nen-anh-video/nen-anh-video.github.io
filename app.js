@@ -357,7 +357,14 @@ refresh();
   let prompt = null;
   /* Điện thoại luôn thấy nút khi chưa mở từ ứng dụng đã cài; máy tính chỉ thấy khi trình duyệt cho cài */
   const show = () => { $('install').hidden = !(phone || prompt && !standalone); $('setupGo').hidden = !phone; };
-  if (own && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if (own && 'serviceWorker' in navigator) {
+    const sw = navigator.serviceWorker, had = !!sw.controller;
+    sw.register('sw.js', { updateViaCache: 'none' }).then(r => document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); })).catch(() => {});
+    /* Có bản mới: tự tải lại, nhưng chỉ khi không nén, danh sách trống và không mở hộp thoại nào */
+    let fresh = false; const swap = () => { if (fresh && !running && !tasks.length && !document.querySelector('dialog[open]')) { fresh = false; location.reload(); } };
+    if (had) sw.addEventListener('controllerchange', () => { fresh = true; swap(); });
+    setInterval(swap, 2000);
+  }
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); prompt = e; show(); });
   addEventListener('appinstalled', () => { prompt = null; show(); toast('Đã cài ReSize, mở từ màn hình chính'); });
   show();
